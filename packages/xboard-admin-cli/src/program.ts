@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 import { Command } from "commander";
 import {
   FetchLike,
@@ -26,6 +27,15 @@ import {
   ServerProtocolType,
   XboardAdminClient
 } from "@xboard/admin-sdk";
+import { startAdminMcpHttp, startAdminMcpStdio } from "xboard-admin-mcp";
+
+function resolveSelfExecutable(fallbackName: string): string {
+  const execBase = path.basename(process.execPath).replace(/\.exe$/i, "");
+  if (execBase !== "node" && execBase !== "bun") {
+    return process.execPath;
+  }
+  return process.argv[1] ? path.resolve(process.argv[1]) : fallbackName;
+}
 
 export interface AdminCliContextOptions {
   stdout?: (text: string) => void;
@@ -2043,6 +2053,86 @@ export function createAdminCliProgram(ctx: AdminCliContextOptions = {}): Command
         reason: opts.reason
       });
       emit(res, () => `Traffic reset completed for user #${userId}.`);
+    });
+
+  // ==================== mcp (Built-in stdio / HTTP MCP Server) ====================
+  const runAdminMcpAction = async (opts: {
+    transport?: string;
+    port?: string;
+    host?: string;
+    readOnly?: boolean;
+  }) => {
+    const g = getGlobals();
+    const mcpOpts = {
+      baseUrl: g.url,
+      securePath: g.securePath,
+      token: g.token,
+      email: g.authEmail,
+      password: g.authPassword,
+      profile: g.profile,
+      configPath: g.config,
+      readOnly: Boolean(opts.readOnly),
+      env,
+      fetch: ctx.fetch
+    };
+    if (opts.transport === "http") {
+      const port = Number(opts.port ?? 3002);
+      const host = opts.host ?? "127.0.0.1";
+      await startAdminMcpHttp({ ...mcpOpts, port, host });
+      process.stderr.write(`xboard-admin mcp listening on http://${host}:${port}/mcp\n`);
+      await new Promise(() => {});
+      return;
+    }
+    await startAdminMcpStdio(mcpOpts);
+  };
+
+  const mcpCmd = program
+    .command("mcp")
+    .description("Start built-in Admin-plane MCP Server over stdio (default) or print client config")
+    .option("--read-only", "Expose only read-only SRE observability tools", false)
+    .option("--transport <stdio|http>", "MCP transport protocol", "stdio")
+    .option("--port <port>", "HTTP port when --transport http", "3002")
+    .option("--host <host>", "HTTP bind host when --transport http", "127.0.0.1")
+    .action(runAdminMcpAction);
+
+  mcpCmd
+    .command("serve")
+    .description("Run Admin-plane MCP Server (default over stdio)")
+    .option("--read-only", "Expose only read-only SRE observability tools", false)
+    .option("--transport <stdio|http>", "MCP transport protocol", "stdio")
+    .option("--port <port>", "HTTP port when --transport http", "3002")
+    .option("--host <host>", "HTTP bind host when --transport http", "127.0.0.1")
+    .action((opts) =>
+      runAdminMcpAction({
+        ...mcpCmd.opts(),
+        ...opts,
+        readOnly: Boolean(opts.readOnly || mcpCmd.opts().readOnly)
+      })
+    );
+
+  mcpCmd
+    .command("config")
+    .description("Print zero-Node stdio MCP client JSON config for Claude Desktop / Cursor / Antigravity")
+    .option("--read-only", "Include --read-only flag in generated args", false)
+    .option("--portable", "Use bare command name 'xboard-admin' instead of absolute binary path", false)
+    .action((opts) => {
+      const g = getGlobals();
+      const args = ["mcp"];
+      if (g.profile) {
+        args.push("--profile", g.profile);
+      }
+      if (opts.readOnly || mcpCmd.opts().readOnly) {
+        args.push("--read-only");
+      }
+      const snippet = {
+        mcpServers: {
+          "xboard-admin": {
+            command: opts.portable ? "xboard-admin" : resolveSelfExecutable("xboard-admin"),
+            args
+          }
+        }
+      };
+      out(JSON.stringify(snippet, null, 2));
     });
 
   return program;

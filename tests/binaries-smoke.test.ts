@@ -7,38 +7,56 @@ import { startUserMcpHttp } from "../packages/xboard-user-mcp/src/index.js";
 import { startAdminMcpHttp } from "../packages/xboard-admin-mcp/src/index.js";
 
 const ROOT = path.resolve(__dirname, "..");
+const USER_BIN = path.join(ROOT, "bin/xboard-user");
+const ADMIN_BIN = path.join(ROOT, "bin/xboard-admin");
 
-describe("Compiled Standalone Binaries (CLI & MCP stdio/HTTP)", () => {
-  it("executes compiled xboard-user and xboard-admin CLI binaries cleanly", () => {
-    const userHelp = execFileSync(
-      process.execPath,
-      [path.join(ROOT, "packages/xboard-user-cli/dist/cli.js"), "--help"],
-      { encoding: "utf8" }
-    );
+describe("Standalone CLI Binaries & Built-in `mcp` Subcommand (stdio & HTTP)", () => {
+  it("executes xboard-user and xboard-admin CLIs and prints zero-Node MCP config", () => {
+    const userHelp = execFileSync(USER_BIN, ["--help"], { encoding: "utf8" });
     expect(userHelp).toContain("xboard-user");
+    expect(userHelp).toContain("mcp");
     expect(userHelp).toContain("sub");
-    expect(userHelp).toContain("order");
 
-    const adminHelp = execFileSync(
-      process.execPath,
-      [path.join(ROOT, "packages/xboard-admin-cli/dist/cli.js"), "--help"],
-      { encoding: "utf8" }
-    );
+    const adminHelp = execFileSync(ADMIN_BIN, ["--help"], { encoding: "utf8" });
     expect(adminHelp).toContain("xboard-admin");
-    expect(adminHelp).toContain("--secure-path");
+    expect(adminHelp).toContain("mcp");
     expect(adminHelp).toContain("traffic-reset");
+
+    const adminMcpCfg = JSON.parse(
+      execFileSync(ADMIN_BIN, ["mcp", "config", "--portable", "--read-only"], { encoding: "utf8" })
+    );
+    expect(adminMcpCfg).toEqual({
+      mcpServers: {
+        "xboard-admin": {
+          command: "xboard-admin",
+          args: ["mcp", "--read-only"]
+        }
+      }
+    });
+
+    const userMcpCfg = JSON.parse(
+      execFileSync(USER_BIN, ["mcp", "config", "--portable"], { encoding: "utf8" })
+    );
+    expect(userMcpCfg).toEqual({
+      mcpServers: {
+        "xboard-user": {
+          command: "xboard-user",
+          args: ["mcp"]
+        }
+      }
+    });
   });
 
-  it("completes real MCP JSON-RPC stdio handshake against compiled xboard-user-mcp binary", async () => {
+  it("completes real MCP JSON-RPC stdio handshake directly via `xboard-user mcp`", async () => {
     const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: [path.join(ROOT, "packages/xboard-user-mcp/dist/cli.js"), "--read-only"],
+      command: USER_BIN,
+      args: ["mcp", "--read-only"],
       env: {
         ...process.env,
         XBOARD_USER_URL: "https://user.xboard.example"
       }
     });
-    const client = new Client({ name: "stdio-smoke-user", version: "1.0.0" });
+    const client = new Client({ name: "stdio-cli-user", version: "1.0.0" });
     await client.connect(transport);
     const { tools } = await client.listTools();
     expect(tools.some((t) => t.name === "xboard_user_account_overview")).toBe(true);
@@ -46,17 +64,17 @@ describe("Compiled Standalone Binaries (CLI & MCP stdio/HTTP)", () => {
     await client.close();
   });
 
-  it("completes real MCP JSON-RPC stdio handshake against compiled xboard-admin-mcp binary", async () => {
+  it("completes real MCP JSON-RPC stdio handshake directly via `xboard-admin mcp`", async () => {
     const transport = new StdioClientTransport({
-      command: process.execPath,
-      args: [path.join(ROOT, "packages/xboard-admin-mcp/dist/cli.js"), "--read-only"],
+      command: ADMIN_BIN,
+      args: ["mcp", "--read-only"],
       env: {
         ...process.env,
         XBOARD_ADMIN_URL: "https://admin.xboard.example",
         XBOARD_ADMIN_SECURE_PATH: "sec_path_12345678"
       }
     });
-    const client = new Client({ name: "stdio-smoke-admin", version: "1.0.0" });
+    const client = new Client({ name: "stdio-cli-admin", version: "1.0.0" });
     await client.connect(transport);
     const { tools } = await client.listTools();
     expect(tools.some((t) => t.name === "xboard_admin_dashboard_stats")).toBe(true);
@@ -64,7 +82,7 @@ describe("Compiled Standalone Binaries (CLI & MCP stdio/HTTP)", () => {
     await client.close();
   });
 
-  it("starts Streamable HTTP transports for both User MCP and Admin MCP", async () => {
+  it("starts Streamable HTTP transports cleanly", async () => {
     const userHttp = await startUserMcpHttp({ port: 0, host: "127.0.0.1" });
     const adminHttp = await startAdminMcpHttp({ port: 0, host: "127.0.0.1" });
 

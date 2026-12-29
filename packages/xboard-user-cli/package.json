@@ -16,11 +16,14 @@
     "node": ">=20.0.0"
   },
   "dependencies": {
-    "commander": "^13.1.0"
+    "@modelcontextprotocol/sdk": "^1.11.0",
+    "commander": "^13.1.0",
+    "zod": "^3.24.2"
   },
   "devDependencies": {
     "@xboard/core": "workspace:*",
-    "@xboard/user-sdk": "workspace:*"
+    "@xboard/user-sdk": "workspace:*",
+    "xboard-user-mcp": "workspace:*"
   },
   "scripts": {
     "build": "tsup && chmod +x dist/cli.js",

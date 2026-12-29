@@ -40,9 +40,15 @@ importers:
 
   packages/xboard-admin-cli:
     dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.11.0
+        version: 1.32.3(zod@3.25.76)
       commander:
         specifier: ^13.1.0
         version: 13.1.0
+      zod:
+        specifier: ^3.24.2
+        version: 3.25.76
     devDependencies:
       '@xboard/admin-sdk':
         specifier: workspace:*
@@ -50,6 +56,9 @@ importers:
       '@xboard/core':
         specifier: workspace:*
         version: link:../core
+      xboard-admin-mcp:
+        specifier: workspace:*
+        version: link:../xboard-admin-mcp
 
   packages/xboard-admin-mcp:
     dependencies:
@@ -69,9 +78,15 @@ importers:
 
   packages/xboard-user-cli:
     dependencies:
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.11.0
+        version: 1.32.3(zod@3.25.76)
       commander:
         specifier: ^13.1.0
         version: 13.1.0
+      zod:
+        specifier: ^3.24.2
+        version: 3.25.76
     devDependencies:
       '@xboard/core':
         specifier: workspace:*
@@ -79,6 +94,9 @@ importers:
       '@xboard/user-sdk':
         specifier: workspace:*
         version: link:../user-sdk
+      xboard-user-mcp:
+        specifier: workspace:*
+        version: link:../xboard-user-mcp
 
   packages/xboard-user-mcp:
     dependencies:

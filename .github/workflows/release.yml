@@ -1,4 +1,4 @@
-name: Release CLI & MCP
+name: Release CLI
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v0.1.0)"
+        description: "Release tag to publish (e.g. v0.2.0)"
         required: true
-        default: "v0.1.0"
+        default: "v0.2.0"
         type: string
       prerelease:
         description: "Mark as pre-release"
@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   release:
-    name: Build Multi-Platform Binaries & Publish GitHub Release
+    name: Compile Multi-Platform Native CLIs & Publish Release
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -47,22 +47,21 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js (build-time only)
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-          registry-url: "https://registry.npmjs.org"
 
-      - name: Setup Bun (for standalone native binary compilation)
+      - name: Setup Bun (native binary compiler)
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
 
-      - name: Install dependencies
+      - name: Install build dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Sync package versions to ${{ steps.meta.outputs.version }}
+      - name: Sync version to ${{ steps.meta.outputs.version }}
         run: |
           export VERSION="${{ steps.meta.outputs.version }}"
           node -e '
@@ -90,20 +89,12 @@ jobs:
           pnpm typecheck
           pnpm test
 
-      - name: Cross-compile native standalone executables & package release artifacts
+      - name: Cross-compile native standalone CLIs (zero runtime dependencies)
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
           OUT_DIR="artifacts"
           mkdir -p "${OUT_DIR}"
 
-          # 1. Copy npm .tgz packages
-          cp release/*.tgz "${OUT_DIR}/"
-
-          # 2. Archive portable zero-dependency Node.js single-file executables
-          tar -czf "${OUT_DIR}/xboard-cli-mcp-${TAG}-node-portable.tar.gz" -C bin \
-            xboard-user xboard-admin xboard-user-mcp xboard-admin-mcp
-
-          # 3. Compile native standalone OS binaries (zero Node.js runtime needed on target host)
           TARGETS=(
             "darwin-arm64"
             "darwin-x64"
@@ -114,8 +105,6 @@ jobs:
           BINS=(
             "xboard-user"
             "xboard-admin"
-            "xboard-user-mcp"
-            "xboard-admin-mcp"
           )
 
           for target in "${TARGETS[@]}"; do
@@ -127,34 +116,32 @@ jobs:
             fi
 
             for bin_name in "${BINS[@]}"; do
-              echo "Compiling ${bin_name} for ${target}..."
+              echo "Compiling native ${bin_name} for ${target}..."
               bun build "./bin/${bin_name}" \
                 --compile \
                 --target="bun-${target}" \
                 --outfile "${STAGE_DIR}/${bin_name}${EXT}"
             done
 
-            # Archive full suite (User CLI + Admin CLI + User MCP + Admin MCP) per platform
             if [[ "${target}" == windows-* ]]; then
-              (cd "${STAGE_DIR}" && zip -q "../${OUT_DIR}/xboard-cli-mcp-${TAG}-${target}.zip" ./*)
+              (cd "${STAGE_DIR}" && zip -q "../${OUT_DIR}/xboard-cli-${TAG}-${target}.zip" ./*)
             else
               chmod +x "${STAGE_DIR}"/*
-              tar -czf "${OUT_DIR}/xboard-cli-mcp-${TAG}-${target}.tar.gz" -C "${STAGE_DIR}" .
+              tar -czf "${OUT_DIR}/xboard-cli-${TAG}-${target}.tar.gz" -C "${STAGE_DIR}" .
             fi
 
-            # Also expose standalone single-binary CLI assets directly for one-step curl download
             cp "${STAGE_DIR}/xboard-user${EXT}" "${OUT_DIR}/xboard-user-${target}${EXT}"
             cp "${STAGE_DIR}/xboard-admin${EXT}" "${OUT_DIR}/xboard-admin-${target}${EXT}"
-
             rm -rf "${STAGE_DIR}"
           done
 
-          # 4. Smoke-test native linux-x64 binaries directly on runner
+          # Smoke-test compiled native linux-x64 binaries (both CLI & `mcp config`)
           chmod +x "${OUT_DIR}/xboard-user-linux-x64" "${OUT_DIR}/xboard-admin-linux-x64"
-          "${OUT_DIR}/xboard-user-linux-x64" --help > /dev/null
-          "${OUT_DIR}/xboard-admin-linux-x64" --help > /dev/null
+          "${OUT_DIR}/xboard-user-linux-x64" --version
+          "${OUT_DIR}/xboard-admin-linux-x64" --version
+          "${OUT_DIR}/xboard-user-linux-x64" mcp config
+          "${OUT_DIR}/xboard-admin-linux-x64" mcp config
 
-          # 5. Generate SHA256SUMS.txt
           (cd "${OUT_DIR}" && sha256sum * > SHA256SUMS.txt)
           ls -lh "${OUT_DIR}"
 
@@ -173,19 +160,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: "Xboard CLI & MCP ${{ steps.meta.outputs.tag }}"
+          name: "Xboard CLI ${{ steps.meta.outputs.tag }}"
           generate_release_notes: true
           prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || contains(steps.meta.outputs.tag, '-') }}
           files: artifacts/*
-
-      - name: Publish packages to npm (optional when NPM_TOKEN is configured)
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "${NODE_AUTH_TOKEN}" ]; then
-            echo "NPM_TOKEN secret not set; skipping npm registry publish (GitHub Release artifacts & .tgz tarballs are published)."
-            exit 0
-          fi
-          for pkg in packages/xboard-user-cli packages/xboard-user-mcp packages/xboard-admin-cli packages/xboard-admin-mcp; do
-            pnpm --dir "${pkg}" publish --access public --no-git-checks
-          done

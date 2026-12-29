@@ -6,7 +6,7 @@ export default defineConfig([
     format: ["esm"],
     dts: true,
     clean: true,
-    noExternal: ["@xboard/core", "@xboard/user-sdk"]
+    noExternal: ["@xboard/core", "@xboard/user-sdk", "xboard-user-mcp"]
   },
   {
     entry: { cli: "src/cli.ts" },
@@ -16,6 +16,6 @@ export default defineConfig([
     banner: {
       js: "#!/usr/bin/env node"
     },
-    noExternal: ["@xboard/core", "@xboard/user-sdk"]
+    noExternal: ["@xboard/core", "@xboard/user-sdk", "xboard-user-mcp"]
   }
 ]);
