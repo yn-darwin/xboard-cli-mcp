@@ -1,5 +1,8 @@
 # Xboard CLI & MCP Suite (`cedar2025/Xboard`)
 
+[![CI](https://github.com/yn-darwin/xboard-cli-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/yn-darwin/xboard-cli-mcp/actions/workflows/ci.yml)
+[![Release CLI & MCP](https://github.com/yn-darwin/xboard-cli-mcp/actions/workflows/release.yml/badge.svg)](https://github.com/yn-darwin/xboard-cli-mcp/actions/workflows/release.yml)
+
 Industry-standard TypeScript Monorepo implementing **strictly separated User-plane and Admin-plane CLIs & MCP servers** for [cedar2025/Xboard](https://github.com/cedar2025/Xboard).
 
 ## Architecture & Plane Isolation
@@ -33,11 +36,32 @@ Internal workspace libraries (`@xboard/core`, `@xboard/user-sdk`, `@xboard/admin
 
 ## Quick Start
 
+### Option A: One-Line Install from GitHub Releases (macOS & Linux, no Node.js required)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/yn-darwin/xboard-cli-mcp/main/scripts/install.sh | bash
+```
+
+Installs native standalone binaries (`xboard-user`, `xboard-admin`, `xboard-user-mcp`, `xboard-admin-mcp`) into `~/.local/bin` (Windows `.zip`, portable Node bundles, and `.tgz` npm packages are also attached on [GitHub Releases](https://github.com/yn-darwin/xboard-cli-mcp/releases)).
+
+### Option B: Build from Source
+
 ```bash
 pnpm install
 pnpm build
 pnpm test
 ```
+
+## CI/CD & Releasing
+
+- **CI ([`.github/workflows/ci.yml`](./.github/workflows/ci.yml))**: Runs build, TypeScript strict typecheck, and all Vitest unit/integration/stdio-binary smoke tests across Node 20 & 22 on every push and PR.
+- **Release ([`.github/workflows/release.yml`](./.github/workflows/release.yml))**:
+  - Trigger automatically by pushing a semver tag:
+    ```bash
+    git tag v0.1.0 && git push origin v0.1.0
+    ```
+  - Or trigger manually from GitHub **Actions → Release CLI & MCP → Run workflow**.
+  - Cross-compiles standalone native binaries for `darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64`, and `windows-x64`, packages portable Node bundles and `.tgz` npm tarballs, generates `SHA256SUMS.txt`, publishes the GitHub Release, and optionally publishes to npm if `NPM_TOKEN` secret is configured.
 
 ---
 

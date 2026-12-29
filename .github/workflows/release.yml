@@ -1,0 +1,191 @@
+name: Release CLI & MCP
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+        type: string
+      prerelease:
+        description: "Mark as pre-release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build Multi-Platform Binaries & Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag & version
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            RAW_TAG="${{ inputs.tag }}"
+          else
+            RAW_TAG="${GITHUB_REF_NAME}"
+          fi
+          TAG="v${RAW_TAG#v}"
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: ${TAG} (version: ${VERSION})"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Setup Bun (for standalone native binary compilation)
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Sync package versions to ${{ steps.meta.outputs.version }}
+        run: |
+          export VERSION="${{ steps.meta.outputs.version }}"
+          node -e '
+            const fs = require("node:fs");
+            const files = [
+              "package.json",
+              "packages/core/package.json",
+              "packages/user-sdk/package.json",
+              "packages/admin-sdk/package.json",
+              "packages/xboard-user-cli/package.json",
+              "packages/xboard-user-mcp/package.json",
+              "packages/xboard-admin-cli/package.json",
+              "packages/xboard-admin-mcp/package.json"
+            ];
+            for (const f of files) {
+              const pkg = JSON.parse(fs.readFileSync(f, "utf8"));
+              pkg.version = process.env.VERSION;
+              fs.writeFileSync(f, JSON.stringify(pkg, null, 2) + "\n");
+            }
+          '
+
+      - name: Build, Typecheck & Run Full Test Suite
+        run: |
+          pnpm build
+          pnpm typecheck
+          pnpm test
+
+      - name: Cross-compile native standalone executables & package release artifacts
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          OUT_DIR="artifacts"
+          mkdir -p "${OUT_DIR}"
+
+          # 1. Copy npm .tgz packages
+          cp release/*.tgz "${OUT_DIR}/"
+
+          # 2. Archive portable zero-dependency Node.js single-file executables
+          tar -czf "${OUT_DIR}/xboard-cli-mcp-${TAG}-node-portable.tar.gz" -C bin \
+            xboard-user xboard-admin xboard-user-mcp xboard-admin-mcp
+
+          # 3. Compile native standalone OS binaries (zero Node.js runtime needed on target host)
+          TARGETS=(
+            "darwin-arm64"
+            "darwin-x64"
+            "linux-x64"
+            "linux-arm64"
+            "windows-x64"
+          )
+          BINS=(
+            "xboard-user"
+            "xboard-admin"
+            "xboard-user-mcp"
+            "xboard-admin-mcp"
+          )
+
+          for target in "${TARGETS[@]}"; do
+            STAGE_DIR="stage-${target}"
+            mkdir -p "${STAGE_DIR}"
+            EXT=""
+            if [[ "${target}" == windows-* ]]; then
+              EXT=".exe"
+            fi
+
+            for bin_name in "${BINS[@]}"; do
+              echo "Compiling ${bin_name} for ${target}..."
+              bun build "./bin/${bin_name}" \
+                --compile \
+                --target="bun-${target}" \
+                --outfile "${STAGE_DIR}/${bin_name}${EXT}"
+            done
+
+            # Archive full suite (User CLI + Admin CLI + User MCP + Admin MCP) per platform
+            if [[ "${target}" == windows-* ]]; then
+              (cd "${STAGE_DIR}" && zip -q "../${OUT_DIR}/xboard-cli-mcp-${TAG}-${target}.zip" ./*)
+            else
+              chmod +x "${STAGE_DIR}"/*
+              tar -czf "${OUT_DIR}/xboard-cli-mcp-${TAG}-${target}.tar.gz" -C "${STAGE_DIR}" .
+            fi
+
+            # Also expose standalone single-binary CLI assets directly for one-step curl download
+            cp "${STAGE_DIR}/xboard-user${EXT}" "${OUT_DIR}/xboard-user-${target}${EXT}"
+            cp "${STAGE_DIR}/xboard-admin${EXT}" "${OUT_DIR}/xboard-admin-${target}${EXT}"
+
+            rm -rf "${STAGE_DIR}"
+          done
+
+          # 4. Smoke-test native linux-x64 binaries directly on runner
+          chmod +x "${OUT_DIR}/xboard-user-linux-x64" "${OUT_DIR}/xboard-admin-linux-x64"
+          "${OUT_DIR}/xboard-user-linux-x64" --help > /dev/null
+          "${OUT_DIR}/xboard-admin-linux-x64" --help > /dev/null
+
+          # 5. Generate SHA256SUMS.txt
+          (cd "${OUT_DIR}" && sha256sum * > SHA256SUMS.txt)
+          ls -lh "${OUT_DIR}"
+
+      - name: Create git tag if triggered via workflow_dispatch
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if ! git rev-parse "${TAG}" >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag "${TAG}"
+            git push origin "${TAG}"
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Xboard CLI & MCP ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease || contains(steps.meta.outputs.tag, '-') }}
+          files: artifacts/*
+
+      - name: Publish packages to npm (optional when NPM_TOKEN is configured)
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "NPM_TOKEN secret not set; skipping npm registry publish (GitHub Release artifacts & .tgz tarballs are published)."
+            exit 0
+          fi
+          for pkg in packages/xboard-user-cli packages/xboard-user-mcp packages/xboard-admin-cli packages/xboard-admin-mcp; do
+            pnpm --dir "${pkg}" publish --access public --no-git-checks
+          done
