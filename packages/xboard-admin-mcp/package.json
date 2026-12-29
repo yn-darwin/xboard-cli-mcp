@@ -1,0 +1,31 @@
+{
+  "name": "xboard-admin-mcp",
+  "version": "0.1.0",
+  "description": "Standalone Admin-plane MCP Server for Xboard (cedar2025/Xboard)",
+  "type": "module",
+  "bin": {
+    "xboard-admin-mcp": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.11.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@xboard/core": "workspace:*",
+    "@xboard/admin-sdk": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsup && chmod +x dist/cli.js",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf dist"
+  }
+}

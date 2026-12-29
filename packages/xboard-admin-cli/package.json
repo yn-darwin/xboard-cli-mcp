@@ -1,0 +1,30 @@
+{
+  "name": "xboard-admin-cli",
+  "version": "0.1.0",
+  "description": "Standalone Admin-plane CLI for Xboard (cedar2025/Xboard)",
+  "type": "module",
+  "bin": {
+    "xboard-admin": "./dist/cli.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "commander": "^13.1.0"
+  },
+  "devDependencies": {
+    "@xboard/core": "workspace:*",
+    "@xboard/admin-sdk": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsup && chmod +x dist/cli.js",
+    "typecheck": "tsc --noEmit",
+    "clean": "rm -rf dist"
+  }
+}

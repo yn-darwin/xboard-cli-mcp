@@ -1,0 +1,30 @@
+{
+  "name": "xboard-cli-mcp-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Independent User-plane and Admin-plane CLIs & MCP servers for Xboard (cedar2025/Xboard)",
+  "packageManager": "pnpm@10.6.5",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "build": "pnpm -r --filter ./packages/core --filter ./packages/user-sdk --filter ./packages/admin-sdk build && pnpm -r --filter ./packages/xboard-user-cli --filter ./packages/xboard-user-mcp --filter ./packages/xboard-admin-cli --filter ./packages/xboard-admin-mcp build && node scripts/bundle-bins.mjs",
+    "bundle:bin": "node scripts/bundle-bins.mjs",
+    "typecheck": "pnpm -r typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "pnpm -r clean && rm -rf bin release"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.11.0",
+    "@types/node": "^22.13.10",
+    "tsup": "^8.4.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.8"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}
